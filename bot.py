@@ -1,4 +1,4 @@
-import os,re,tempfile,shutil,threading,json,subprocess
+import os,re,tempfile,shutil,threading,json,subprocess,time
 import urllib.request,urllib.parse
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from telegram import Update,InlineKeyboardButton,InlineKeyboardMarkup
@@ -22,12 +22,25 @@ def opts(**k):
     if ck: o["cookiefile"]=ck
     o.update(k); return o
 FALLBACK={}
+BHEAD={"User-Agent":UA,"Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9","Referer":"https://www.tikwm.com/","Origin":"https://www.tikwm.com"}
+MHEAD={"User-Agent":UA,"Accept":"*/*","Accept-Language":"en-US,en;q=0.9","Referer":"https://www.tiktok.com/"}
 def tikwm(u):
     q=urllib.parse.urlencode({"url":u,"hd":"1"})
-    req=urllib.request.Request("https://www.tikwm.com/api/?"+q,headers={"User-Agent":UA})
-    with urllib.request.urlopen(req,timeout=40) as r: j=json.loads(r.read().decode("utf-8","ignore"))
-    if j.get("code")!=0: raise RuntimeError(j.get("msg") or "tikwm error")
-    return j["data"]
+    last=None
+    for host in ("https://www.tikwm.com/api/?","https://tikwm.com/api/?"):
+        for attempt in range(3):
+            try:
+                req=urllib.request.Request(host+q,headers=BHEAD)
+                with urllib.request.urlopen(req,timeout=40) as r:
+                    j=json.loads(r.read().decode("utf-8","ignore"))
+                if j.get("code")!=0: raise RuntimeError(j.get("msg") or "tikwm error")
+                logging.info("tikwm ok via %s attempt %s", host, attempt+1)
+                return j["data"]
+            except Exception as e:
+                last=e
+                logging.info("tikwm fail via %s attempt %s: %s", host, attempt+1, str(e)[:120])
+                time.sleep(1+attempt)
+    raise RuntimeError("tikwm unavailable: %s" % str(last)[:120])
 def tikwm_get(u,h=None,audio=False):
     d=FALLBACK.get(u) or tikwm(u)
     FALLBACK[u]=d
@@ -35,10 +48,22 @@ def tikwm_get(u,h=None,audio=False):
     if not src: raise RuntimeError("no play url")
     if src.startswith("/"): src="https://www.tikwm.com"+src
     dp=tempfile.mkdtemp(); vid=os.path.join(dp,"v.mp4")
-    req=urllib.request.Request(src,headers={"User-Agent":UA})
+    req=urllib.request.Request(src,headers=MHEAD)
     with urllib.request.urlopen(req,timeout=180) as r, open(vid,"wb") as f:
         shutil.copyfileobj(r,f)
-    if not audio: return vid
+    if not audio:
+        if os.path.getsize(vid)>49*1024*1024:
+            sd=d.get("play")
+            if sd:
+                if sd.startswith("/"): sd="https://www.tikwm.com"+sd
+                try:
+                    req2=urllib.request.Request(sd,headers=MHEAD)
+                    with urllib.request.urlopen(req2,timeout=180) as r2, open(vid,"wb") as f2:
+                        shutil.copyfileobj(r2,f2)
+                    logging.info("downscaled to SD for telegram limit, size=%s", os.path.getsize(vid))
+                except Exception as e:
+                    logging.info("SD retry failed: %s", str(e)[:120])
+        return vid
     out=os.path.join(dp,"a.mp3")
     subprocess.run(["ffmpeg","-y","-i",vid,"-vn","-b:a","192k",out],check=True,capture_output=True)
     return out
