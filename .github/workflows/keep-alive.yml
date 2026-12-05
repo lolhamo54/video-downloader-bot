@@ -1,0 +1,16 @@
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the Render service
+        run: |
+          code=$(curl -sS -m 120 -o /dev/null -w '%{http_code}' https://video-downloader-bot-lb9d.onrender.com || echo "000")
+          echo "HTTP $code"
+          test "$code" = "200"
