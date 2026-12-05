@@ -7,8 +7,16 @@ import logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 T=os.environ["BOT_TOKEN"]
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+def cookies_file():
+    for p in (os.environ.get("COOKIES_FILE"),"/etc/secrets/cookies.txt","/app/cookies.txt"):
+        try:
+            if p and os.path.exists(p) and os.path.getsize(p)>0: return p
+        except Exception: pass
+    return None
 def opts(**k):
     o={"quiet":True,"no_warnings":True,"noplaylist":True,"http_headers":{"User-Agent":UA},"socket_timeout":30}
+    ck=cookies_file()
+    if ck: o["cookiefile"]=ck
     o.update(k); return o
 def probe(u):
     with yt_dlp.YoutubeDL(opts(skip_download=True)) as y:
@@ -69,6 +77,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b"ok")
     def log_message(s,*a): pass
 threading.Thread(target=lambda:HTTPServer(("0.0.0.0",int(os.environ.get("PORT","7860"))),H).serve_forever(),daemon=True).start()
+logging.info("cookies file: %s", cookies_file())
 a=Application.builder().token(T).build()
 a.add_handler(CommandHandler("start",start))
 a.add_handler(MessageHandler(filters.TEXT&~filters.COMMAND,link))
