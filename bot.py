@@ -69,6 +69,7 @@ async def btn(u,c):
     try:
         with open(p,"rb") as f:
             await (q.message.reply_audio(f) if audio else q.message.reply_video(f,supports_streaming=True))
+        logging.info("sent ok: %s size=%s audio=%s", os.path.basename(p), os.path.getsize(p), audio)
         await q.edit_message_text("تم ✅")
     except Exception as e:
         logging.exception("send failed")
