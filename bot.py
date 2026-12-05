@@ -1,4 +1,5 @@
-import os,re,tempfile,shutil,threading
+import os,re,tempfile,shutil,threading,json,subprocess
+import urllib.request,urllib.parse
 from http.server import BaseHTTPRequestHandler,HTTPServer
 from telegram import Update,InlineKeyboardButton,InlineKeyboardMarkup
 from telegram.ext import Application,CommandHandler,MessageHandler,CallbackQueryHandler,filters
@@ -20,12 +21,43 @@ def opts(**k):
     ck=cookies_file()
     if ck: o["cookiefile"]=ck
     o.update(k); return o
-def probe(u):
+FALLBACK={}
+def tikwm(u):
+    q=urllib.parse.urlencode({"url":u,"hd":"1"})
+    req=urllib.request.Request("https://www.tikwm.com/api/?"+q,headers={"User-Agent":UA})
+    with urllib.request.urlopen(req,timeout=40) as r: j=json.loads(r.read().decode("utf-8","ignore"))
+    if j.get("code")!=0: raise RuntimeError(j.get("msg") or "tikwm error")
+    return j["data"]
+def tikwm_get(u,h=None,audio=False):
+    d=FALLBACK.get(u) or tikwm(u)
+    FALLBACK[u]=d
+    src=d.get("hdplay") or d.get("play")
+    if not src: raise RuntimeError("no play url")
+    if src.startswith("/"): src="https://www.tikwm.com"+src
+    dp=tempfile.mkdtemp(); vid=os.path.join(dp,"v.mp4")
+    req=urllib.request.Request(src,headers={"User-Agent":UA})
+    with urllib.request.urlopen(req,timeout=180) as r, open(vid,"wb") as f:
+        shutil.copyfileobj(r,f)
+    if not audio: return vid
+    out=os.path.join(dp,"a.mp3")
+    subprocess.run(["ffmpeg","-y","-i",vid,"-vn","-b:a","192k",out],check=True,capture_output=True)
+    return out
+def _probe_yt(u):
     with yt_dlp.YoutubeDL(opts(skip_download=True)) as y:
         i=y.extract_info(u,download=False)
     if i.get("_type")=="playlist": i=i["entries"][0]
     hs=sorted({f["height"] for f in i.get("formats") or [] if f.get("height") and f.get("vcodec") not in (None,"none")},reverse=True)[:6]
     return (i.get("title") or "video")[:50], i.get("duration") or 0, hs, i.get("webpage_url") or u
+def probe(u):
+    try:
+        return _probe_yt(u)
+    except Exception as e:
+        if "tiktok.com" in u:
+            logging.info("yt-dlp blocked, falling back to tikwm: %s", str(e)[:120])
+            d=tikwm(u); FALLBACK[u]=d
+            hs=[1080] if d.get("hdplay") else [720]
+            return (d.get("title") or "video")[:50], d.get("duration") or 0, hs, u
+        raise
 def get(u,h=None,audio=False):
     d=tempfile.mkdtemp(); t=os.path.join(d,"%(id)s.%(ext)s")
     if audio:
@@ -61,7 +93,7 @@ async def btn(u,c):
     audio=q.data=="a"; h=None if q.data in ("a","vb") else int(q.data[1:])
     await q.edit_message_text("بنزّل…")
     logging.info("download start: %s audio=%s height=%s", url, audio, h)
-    try: p=get(url,h,audio)
+    try: p=tikwm_get(url,h,audio) if url in FALLBACK else get(url,h,audio)
     except Exception as e:
         logging.exception("download failed")
         return await q.edit_message_text("التحميل فشل: "+str(e)[:150])
