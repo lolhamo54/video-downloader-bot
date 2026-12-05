@@ -5,6 +5,8 @@ from telegram.ext import Application,CommandHandler,MessageHandler,CallbackQuery
 import yt_dlp
 import logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+for _n in ("httpx","httpcore","telegram.ext.Application"):
+    logging.getLogger(_n).setLevel(logging.WARNING)
 T=os.environ["BOT_TOKEN"]
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 def cookies_file():
