@@ -709,6 +709,8 @@ class Handler(BaseHTTPRequestHandler):
                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                            '<url><loc>%s/</loc><changefreq>weekly</changefreq>'
                            '<priority>1.0</priority></url></urlset>' % BASE_URL)
+            elif p.path == "/healthz":
+                self._send(200, "text/plain; charset=utf-8", "ok")
             elif p.path == "/api/info":
                 url = (qs.get("url") or [""])[0]
                 log.info("[web] info %s", url)
@@ -774,6 +776,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def self_ping():
+    target = BASE_URL + "/healthz"
+    time.sleep(120)
+    while True:
+        try:
+            http_get(target, {"User-Agent": "laqta-selfping"}, timeout=30)
+        except Exception as e:
+            log.warning("[selfping] %s", e)
+        time.sleep(600)
+
+
 def start_server():
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
@@ -783,6 +796,7 @@ def main():
         log.error("BOT_TOKEN missing")
         return
     threading.Thread(target=start_server, daemon=True).start()
+    threading.Thread(target=self_ping, daemon=True).start()
     log.info("Application started")
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_message))
