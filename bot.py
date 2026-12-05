@@ -171,6 +171,147 @@ def try_tikwm(url):
     return dest
 
 
+# ---------- tiktok resolvers (multiple providers) ----------
+
+def _jget(url, headers=None, timeout=35):
+    return json.loads(http_get(url, headers or BHEAD, timeout=timeout).decode("utf-8", "ignore"))
+
+
+def _fix(u):
+    if not u:
+        return None
+    u = str(u).replace("\\/", "/")
+    if u.startswith("//"):
+        u = "https:" + u
+    if not u.startswith("http"):
+        u = "https://www.tikwm.com" + u
+    return u
+
+
+def resolver_tikwm(url):
+    q = "https://www.tikwm.com/api/?url=" + urllib.parse.quote(url, safe="")
+    for host in (q, q.replace("www.tikwm.com", "tikwm.com")):
+        try:
+            d = _jget(host)
+        except Exception as e:
+            log.warning("[tikwm] %s", e)
+            continue
+        if d.get("code") == 0 and d.get("data"):
+            dd = d["data"]
+            return [(_fix(dd.get("hdplay") or dd.get("play")), _fix(dd.get("play")))]
+        log.warning("[tikwm] code=%s msg=%s", d.get("code"), d.get("msg"))
+    return []
+
+
+def resolver_tikwm_proxy(url):
+    inner = "https://www.tikwm.com/api/?url=" + urllib.parse.quote(url, safe="")
+    wraps = [
+        "https://api.allorigins.win/raw?url=" + urllib.parse.quote(inner, safe=""),
+        "https://api.codetabs.com/v1/proxy?quest=" + urllib.parse.quote(inner, safe=""),
+        "https://corsproxy.io/?" + urllib.parse.quote(inner, safe=""),
+    ]
+    for w in wraps:
+        try:
+            d = _jget(w, headers={"User-Agent": UA, "Accept": "application/json,*/*"}, timeout=45)
+        except Exception as e:
+            log.warning("[tikwm-proxy] %s -> %s", w[:40], e)
+            continue
+        if isinstance(d, dict) and d.get("code") == 0 and d.get("data"):
+            dd = d["data"]
+            return [(_fix(dd.get("hdplay") or dd.get("play")), _fix(dd.get("play")))]
+        log.warning("[tikwm-proxy] %s bad payload", w[:40])
+    return []
+
+
+def resolver_jina(url):
+    inner = "https://www.tikwm.com/api/?url=" + urllib.parse.quote(url, safe="")
+    try:
+        txt = http_get("https://r.jina.ai/" + inner,
+                       {"User-Agent": UA, "Accept": "text/plain,*/*"}, timeout=60).decode("utf-8", "ignore")
+    except Exception as e:
+        log.warning("[jina] %s", e)
+        return []
+    i = txt.find('{"code"')
+    if i < 0:
+        log.warning("[jina] no json in body")
+        return []
+    try:
+        d, _ = json.JSONDecoder().raw_decode(txt[i:])
+    except Exception as e:
+        log.warning("[jina] parse: %s", e)
+        return []
+    if d.get("code") == 0 and d.get("data"):
+        dd = d["data"]
+        return [(_fix(dd.get("hdplay") or dd.get("play")), _fix(dd.get("play")))]
+    log.warning("[jina] code=%s msg=%s", d.get("code"), d.get("msg"))
+    return []
+
+
+def resolver_tiklydown(url):
+    try:
+        d = _jget("https://api.tiklydown.eu.org/api/download?url=" + urllib.parse.quote(url, safe=""))
+    except Exception as e:
+        log.warning("[tiklydown] %s", e)
+        return []
+    v = d.get("video") or {}
+    u = v.get("noWatermark") or v.get("watermark") or v.get("url")
+    return [(_fix(u), None)] if u else []
+
+
+def resolver_aweme(url):
+    m = re.search(r"/video/(\d+)", url)
+    if not m:
+        return []
+    api = ("https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/feed/?aweme_id=" + m.group(1) +
+           "&version_code=170400&app_name=musical_ly&channel=googleplay&device_platform=android"
+           "&device_type=Pixel&os_version=10&aid=1128")
+    try:
+        d = _jget(api, headers={"User-Agent": "com.zhiliaoapp.musically/2021704000 (Linux; U; Android 10; en; Pixel; Build/QQ3A.200805.001; Cronet/58.0.2991.0)"})
+    except Exception as e:
+        log.warning("[aweme] %s", e)
+        return []
+    out = []
+    for item in (d.get("aweme_list") or []):
+        v = item.get("video") or {}
+        pa = v.get("play_addr") or {}
+        urls = pa.get("url_list") or []
+        if urls:
+            out.append((_fix(urls[0]), _fix(urls[-1])))
+    return out
+
+
+def try_tiktok(url):
+    for name, fn in (("tikwm", resolver_tikwm), ("jina", resolver_jina),
+                     ("tikwm-proxy", resolver_tikwm_proxy),
+                     ("tiklydown", resolver_tiklydown), ("aweme", resolver_aweme)):
+        try:
+            cands = fn(url)
+        except Exception as e:
+            log.warning("[%s] raised %r", name, e)
+            cands = []
+        for hd, sd in cands:
+            if not hd:
+                continue
+            d = tempfile.mkdtemp(dir=WORK)
+            dest = os.path.join(d, "tiktok.mp4")
+            try:
+                size = http_file(hd, MHEAD, dest)
+            except Exception as e:
+                log.warning("[%s] media failed: %s", name, e)
+                continue
+            if size > MAX_TG and sd and sd != hd:
+                try:
+                    size = http_file(sd, MHEAD, dest)
+                    log.info("[%s] used sd (%d bytes)", name, size)
+                except Exception as e:
+                    log.warning("[%s] sd failed: %s", name, e)
+            if size >= 50000:
+                log.info("[%s] ok: %d bytes", name, size)
+                return dest
+            log.warning("[%s] too small %d", name, size)
+    return None
+
+
 # ---------- path 3: generic page scrape ----------
 
 CAND_PATTERNS = (
@@ -238,7 +379,7 @@ def try_generic(url):
 def pipeline(url):
     steps = [("yt-dlp", lambda: try_ytdlp(url, "yt-dlp"))]
     if re.search(r"tiktok\.com|douyin\.com", url, re.I):
-        steps.append(("tikwm", lambda: try_tikwm(url)))
+        steps.append(("tiktok", lambda: try_tiktok(url)))
     steps.append(("yt-dlp-android", lambda: try_ytdlp(
         url, "yt-dlp-android", ["--extractor-args", "youtube:player_client=android"])))
     steps.append(("generic", lambda: try_generic(url)))
