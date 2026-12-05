@@ -471,18 +471,283 @@ def selftest():
         log.warning("selftest: failed")
 
 
+BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://video-downloader-bot-lb9d.onrender.com").rstrip("/")
+AR = "مش قادر أنزّل اللينك ده، جرب لينك تاني."
+
+PAGE = """<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية - نزّل الفيديو</title>
+<meta name="description" content="نزّل فيديوهات تيك توك وانستجرام وفيسبوك بجودات مختلفة أو صوت MP3 بدون علامة مائية. مجاني وبدون تسجيل دخول ومن الموبايل.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="__URL__/">
+<meta property="og:site_name" content="نزّل الفيديو">
+<meta property="og:title" content="تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية">
+<meta property="og:description" content="حط لينك الفيديو، اختار الجودة أو MP3، ونزّله على جهازك مباشرة.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__URL__/">
+<meta property="og:locale" content="ar_AR">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#0f1220;color:#eef0ff;line-height:1.7}
+.wrap{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.5rem;line-height:1.45;margin:8px 0 12px}
+h2{font-size:1.1rem;margin:28px 0 8px;color:#c9d2ff}
+p{color:#c3c9e6;margin:0 0 12px}
+.lead{font-size:1rem}
+form{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+input{flex:1 1 220px;min-width:0;padding:14px;border-radius:12px;border:1px solid #2b3157;background:#171c33;color:#fff;font-size:1rem;direction:ltr;text-align:left}
+button{padding:14px 22px;border-radius:12px;border:0;background:#4f6bff;color:#fff;font-size:1rem;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:10px 0 14px}
+a.btn{display:block;text-align:center;padding:13px;border-radius:12px;background:#232a4d;color:#fff;text-decoration:none;font-weight:600;border:1px solid #333c6b}
+a.audio{background:#1f7a4d;border-color:#2a9c63}
+.msg{margin:14px 0;padding:12px 14px;border-radius:12px;background:#3a1f2a;border:1px solid #6b2f42;color:#ffd9e1}
+.card{background:#151a2e;border:1px solid #232a4d;border-radius:14px;padding:16px;margin-top:18px}
+ol,ul{padding-inline-start:20px;color:#c3c9e6}
+footer{margin-top:32px;color:#7d86ad;font-size:.85rem;text-align:center}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية</h1>
+<p class="lead">حط لينك الفيديو، اختار الجودة أو MP3، والملف ينزل على جهازك مباشرة. مجاني، بدون تسجيل دخول، ومن الموبايل.</p>
+<form id="f">
+<input id="u" type="url" inputmode="url" autocomplete="off" placeholder="https://www.tiktok.com/@user/video/123" required>
+<button id="b" type="submit">نزّل</button>
+</form>
+<div id="msg" class="msg hidden"></div>
+<div id="res" class="card hidden">
+<h2>اختار الجودة</h2>
+<div id="q" class="grid"></div>
+<a id="mp3" class="btn audio" href="#">تحميل MP3 (صوت فقط)</a>
+</div>
+<div class="card">
+<h2>إزاي تستخدم الموقع</h2>
+<ol>
+<li>افتح الفيديو في تيك توك أو انستجرام أو فيسبوك وانسخ اللينك.</li>
+<li>الصق اللينك في الخانة فوق واضغط "نزّل".</li>
+<li>اختار الجودة اللي تناسبك أو اضغط تحميل MP3، والملف هينزل على جهازك.</li>
+</ol>
+<h2>أسئلة شائعة</h2>
+<p><strong>هل التحميل مجاني؟</strong> أيوه، بدون حساب وبدون تسجيل.</p>
+<p><strong>هل بيشتغل من الموبايل؟</strong> أيوه، الصفحة متظبطة للموبايل والكمبيوتر.</p>
+<p><strong>هل بينزل بدون علامة مائية؟</strong> بيحاول يجيب أفضل نسخة متاحة من الفيديو.</p>
+</div>
+<footer>نزّل الفيديو — خدمة تحميل فيديوهات مجانية.</footer>
+</div>
+<script>
+var f=document.getElementById('f'),u=document.getElementById('u'),b=document.getElementById('b'),
+m=document.getElementById('msg'),r=document.getElementById('res'),q=document.getElementById('q'),
+mp3=document.getElementById('mp3');
+function show(t){m.textContent=t;m.classList.remove('hidden');}
+function hide(){m.classList.add('hidden');m.textContent='';}
+f.addEventListener('submit',function(e){
+  e.preventDefault();
+  var url=u.value.trim();
+  if(!url){return;}
+  hide();r.classList.add('hidden');q.innerHTML='';b.disabled=true;b.textContent='جاري الفحص...';
+  fetch('/api/info?url='+encodeURIComponent(url)).then(function(x){return x.json();}).then(function(d){
+    b.disabled=false;b.textContent='نزّل';
+    if(!d.ok){show(d.error||'مش قادر أنزّل اللينك ده، جرب لينك تاني.');return;}
+    (d.qualities||[]).forEach(function(it){
+      var a=document.createElement('a');a.className='btn';a.textContent=it.label;
+      a.href='/api/download?url='+encodeURIComponent(url)+'&h='+it.h+'&fmt=video';
+      q.appendChild(a);
+    });
+    mp3.href='/api/download?url='+encodeURIComponent(url)+'&fmt=audio';
+    r.classList.remove('hidden');
+  }).catch(function(){b.disabled=false;b.textContent='نزّل';show('مش قادر أنزّل اللينك ده، جرب لينك تاني.');});
+});
+</script>
+</body>
+</html>
+"""
+
+
+def tiktok_candidates(url):
+    out = []
+    for name, fn in (("tikwm", resolver_tikwm), ("jina", resolver_jina),
+                     ("tikwm-proxy", resolver_tikwm_proxy),
+                     ("tiklydown", resolver_tiklydown), ("aweme", resolver_aweme)):
+        try:
+            cands = fn(url)
+        except Exception as e:
+            log.warning("[%s] raised %r", name, e)
+            cands = []
+        for hd, sd in cands:
+            if hd:
+                out.append((hd, sd))
+    return out
+
+
+def ytdlp_json(url):
+    cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-J", "-f", "bv*+ba/b"]
+    cf = cookies_file()
+    if cf:
+        cmd += ["--cookies", cf]
+    cmd.append(url)
+    rc, txt = sh(cmd, timeout=120)
+    i = txt.find("{")
+    if i < 0:
+        raise RuntimeError("no json from yt-dlp")
+    d, _ = json.JSONDecoder().raw_decode(txt[i:])
+    return d
+
+
+def web_info(url):
+    if not re.match(r"^https?://", url or ""):
+        return {"ok": False, "error": AR}
+    title = ""
+    qualities = []
+    try:
+        info = ytdlp_json(url)
+        title = (info.get("title") or "")[:120]
+        heights = set()
+        for f in info.get("formats") or []:
+            if f.get("vcodec") and f.get("vcodec") != "none" and f.get("height"):
+                heights.add(int(f["height"]))
+        for h in sorted(heights, reverse=True)[:4]:
+            qualities.append({"h": h, "label": "%dp" % h})
+    except Exception as e:
+        log.warning("[web-info] yt-dlp json failed: %s", e)
+    if not qualities:
+        try:
+            cands = tiktok_candidates(url)
+        except Exception as e:
+            log.warning("[web-info] candidates failed: %s", e)
+            cands = []
+        if cands:
+            qualities.append({"h": 0, "label": "أفضل جودة"})
+    if not qualities:
+        return {"ok": False, "error": AR}
+    return {"ok": True, "title": title, "qualities": qualities, "audio": True}
+
+
+def make_file(url, fmt, height):
+    if fmt == "audio":
+        d = tempfile.mkdtemp(dir=WORK)
+        out = os.path.join(d, "%(title).60s.%(ext)s")
+        cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-f", "ba/b", "-o", out]
+        cf = cookies_file()
+        if cf:
+            cmd += ["--cookies", cf]
+        cmd.append(url)
+        try:
+            sh(cmd, timeout=300)
+        except subprocess.TimeoutExpired:
+            log.warning("[web] audio yt-dlp timeout")
+        f = pick(d)
+        if f:
+            mp3 = to_mp3(f)
+            if mp3:
+                return mp3
+            return f
+        p = pipeline(url)
+        return to_mp3(p) if p else None
+    if height:
+        d = tempfile.mkdtemp(dir=WORK)
+        out = os.path.join(d, "%(title).60s.%(ext)s")
+        sel = "bv*[height<=%d]+ba/b[height<=%d]/b" % (height, height)
+        cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-o", out, "-f", sel,
+               "--merge-output-format", "mp4"]
+        cf = cookies_file()
+        if cf:
+            cmd += ["--cookies", cf]
+        cmd.append(url)
+        try:
+            sh(cmd, timeout=420)
+        except subprocess.TimeoutExpired:
+            log.warning("[web] video yt-dlp timeout")
+        f = pick(d)
+        if f:
+            log.info("[web] yt-dlp delivered %s", os.path.basename(f))
+            return f
+    return pipeline(url)
+
+
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path.startswith("/selftest"):
-            threading.Thread(target=selftest, daemon=True).start()
-            body = b"selftest started"
-        else:
-            body = b"ok"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+    server_version = "nazzil/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def _send(self, code, ctype, body, extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def do_HEAD(self):
+        self._send(200, "text/plain; charset=utf-8", b"")
+
+    def do_GET(self):
+        p = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(p.query)
+        try:
+            if p.path in ("/", "/index.html"):
+                self._send(200, "text/html; charset=utf-8", PAGE.replace("__URL__", BASE_URL))
+            elif p.path == "/robots.txt":
+                self._send(200, "text/plain; charset=utf-8",
+                           "User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n" % BASE_URL)
+            elif p.path == "/sitemap.xml":
+                self._send(200, "application/xml; charset=utf-8",
+                           '<?xml version="1.0" encoding="UTF-8"?>'
+                           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                           '<url><loc>%s/</loc><changefreq>weekly</changefreq>'
+                           '<priority>1.0</priority></url></urlset>' % BASE_URL)
+            elif p.path == "/api/info":
+                url = (qs.get("url") or [""])[0]
+                log.info("[web] info %s", url)
+                try:
+                    d = web_info(url)
+                except Exception:
+                    log.exception("[web] info crashed")
+                    d = {"ok": False, "error": AR}
+                self._send(200, "application/json; charset=utf-8", json.dumps(d, ensure_ascii=False))
+            elif p.path == "/api/download":
+                url = (qs.get("url") or [""])[0]
+                fmt = (qs.get("fmt") or ["video"])[0]
+                try:
+                    h = int((qs.get("h") or ["0"])[0] or 0)
+                except ValueError:
+                    h = 0
+                log.info("[web] download %s fmt=%s h=%s", url, fmt, h)
+                path = None
+                try:
+                    path = make_file(url, fmt, h)
+                except Exception:
+                    log.exception("[web] download crashed")
+                if not path:
+                    self._send(200, "text/html; charset=utf-8",
+                               "<html lang='ar' dir='rtl'><body style='font-family:sans-serif;"
+                               "text-align:center;padding:40px'>%s</body></html>" % AR)
+                    return
+                size = os.path.getsize(path)
+                name = "audio.mp3" if path.endswith(".mp3") else "video.mp4"
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg" if name.endswith(".mp3") else "video/mp4")
+                self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                with open(path, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
+                log.info("[web] sent %s (%d bytes)", name, size)
+            elif p.path.startswith("/selftest"):
+                threading.Thread(target=selftest, daemon=True).start()
+                self._send(200, "text/plain; charset=utf-8", "selftest started")
+            else:
+                self._send(404, "text/plain; charset=utf-8", "not found")
+        except BrokenPipeError:
+            pass
+        except Exception:
+            log.exception("[web] handler error")
 
     def log_message(self, fmt, *args):
         pass
