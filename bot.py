@@ -50,15 +50,6 @@ MAX_TG = 49 * 1024 * 1024
 SELFTEST_URL = "https://www.tiktok.com/@koraplus/video/7712738941824175381"
 
 
-def cookies_file():
-    for p in (os.environ.get("COOKIES_FILE"), "/etc/secrets/cookies.txt", "/app/cookies.txt"):
-        if p and os.path.isfile(p):
-            log.info("cookies file: %s", p)
-            return p
-    log.info("cookies file: None")
-    return None
-
-
 def sh(cmd, timeout=420):
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     return p.returncode, ((p.stdout or "") + (p.stderr or ""))
@@ -99,9 +90,6 @@ def try_ytdlp(url, tag, extra=()):
     out = os.path.join(d, "%(title).80s.%(ext)s")
     cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress",
            "-o", out, "-f", "bv*+ba/b", "--merge-output-format", "mp4"]
-    cf = cookies_file()
-    if cf:
-        cmd += ["--cookies", cf]
     cmd += list(extra)
     cmd.append(url)
     try:
@@ -593,9 +581,6 @@ def tiktok_candidates(url):
 
 def ytdlp_json(url):
     cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-J", "-f", "bv*+ba/b"]
-    cf = cookies_file()
-    if cf:
-        cmd += ["--cookies", cf]
     cmd.append(url)
     rc, txt = sh(cmd, timeout=120)
     i = txt.find("{")
@@ -639,9 +624,6 @@ def make_file(url, fmt, height):
         d = tempfile.mkdtemp(dir=WORK)
         out = os.path.join(d, "%(title).60s.%(ext)s")
         cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-f", "ba/b", "-o", out]
-        cf = cookies_file()
-        if cf:
-            cmd += ["--cookies", cf]
         cmd.append(url)
         try:
             sh(cmd, timeout=300)
@@ -661,9 +643,6 @@ def make_file(url, fmt, height):
         sel = "bv*[height<=%d]+ba/b[height<=%d]/b" % (height, height)
         cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-o", out, "-f", sel,
                "--merge-output-format", "mp4"]
-        cf = cookies_file()
-        if cf:
-            cmd += ["--cookies", cf]
         cmd.append(url)
         try:
             sh(cmd, timeout=420)
@@ -710,7 +689,8 @@ class Handler(BaseHTTPRequestHandler):
                            '<url><loc>%s/</loc><changefreq>weekly</changefreq>'
                            '<priority>1.0</priority></url></urlset>' % BASE_URL)
             elif p.path == "/healthz":
-                self._send(200, "text/plain; charset=utf-8", "ok")
+                self._send(200, "text/plain; charset=utf-8",
+                           "ok pings=%d last=%s err=%s" % (PING_STATE["count"], PING_STATE["last"], PING_STATE["error"]))
             elif p.path == "/api/info":
                 url = (qs.get("url") or [""])[0]
                 log.info("[web] info %s", url)
@@ -776,13 +756,20 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+PING_STATE = {"count": 0, "last": "", "error": ""}
+
+
 def self_ping():
     target = BASE_URL + "/healthz"
     time.sleep(120)
     while True:
         try:
             http_get(target, {"User-Agent": "laqta-selfping"}, timeout=30)
+            PING_STATE["count"] += 1
+            PING_STATE["last"] = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+            PING_STATE["error"] = ""
         except Exception as e:
+            PING_STATE["error"] = str(e)[:120]
             log.warning("[selfping] %s", e)
         time.sleep(600)
 
