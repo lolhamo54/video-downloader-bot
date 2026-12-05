@@ -479,12 +479,12 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية - نزّل الفيديو</title>
-<meta name="description" content="نزّل فيديوهات تيك توك وانستجرام وفيسبوك بجودات مختلفة أو صوت MP3 بدون علامة مائية. مجاني وبدون تسجيل دخول ومن الموبايل.">
+<title>لقطة | نزّل أي فيديو - تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية</title>
+<meta name="description" content="لقطة: نزّل فيديوهات تيك توك وانستجرام وفيسبوك بجودات مختلفة أو صوت MP3 بدون علامة مائية. مجاني وبدون تسجيل دخول ومن الموبايل.">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="__URL__/">
-<meta property="og:site_name" content="نزّل الفيديو">
-<meta property="og:title" content="تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية">
+<meta property="og:site_name" content="لقطة">
+<meta property="og:title" content="لقطة | نزّل أي فيديو">
 <meta property="og:description" content="حط لينك الفيديو، اختار الجودة أو MP3، ونزّله على جهازك مباشرة.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="__URL__/">
@@ -493,6 +493,8 @@ PAGE = """<!doctype html>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#0f1220;color:#eef0ff;line-height:1.7}
 .wrap{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+.brand{display:flex;align-items:center;gap:8px;margin:4px 0 6px}
+.brand .name{font-size:1.35rem;font-weight:800;letter-spacing:.5px;color:#fff}
 h1{font-size:1.5rem;line-height:1.45;margin:8px 0 12px}
 h2{font-size:1.1rem;margin:28px 0 8px;color:#c9d2ff}
 p{color:#c3c9e6;margin:0 0 12px}
@@ -513,7 +515,8 @@ footer{margin-top:32px;color:#7d86ad;font-size:.85rem;text-align:center}
 </head>
 <body>
 <div class="wrap">
-<h1>تحميل فيديوهات تيك توك وانستجرام وفيسبوك بدون علامة مائية</h1>
+<div class="brand"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="3.5" stroke="#7d8cff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.4" fill="#7d8cff"/><path d="M17.6 8.6h1.6" stroke="#7d8cff" stroke-width="1.8" stroke-linecap="round"/></svg><span class="name">لقطة</span></div>
+<h1>لقطة | نزّل أي فيديو</h1>
 <p class="lead">حط لينك الفيديو، اختار الجودة أو MP3، والملف ينزل على جهازك مباشرة. مجاني، بدون تسجيل دخول، ومن الموبايل.</p>
 <form id="f">
 <input id="u" type="url" inputmode="url" autocomplete="off" placeholder="https://www.tiktok.com/@user/video/123" required>
@@ -537,7 +540,7 @@ footer{margin-top:32px;color:#7d86ad;font-size:.85rem;text-align:center}
 <p><strong>هل بيشتغل من الموبايل؟</strong> أيوه، الصفحة متظبطة للموبايل والكمبيوتر.</p>
 <p><strong>هل بينزل بدون علامة مائية؟</strong> بيحاول يجيب أفضل نسخة متاحة من الفيديو.</p>
 </div>
-<footer>نزّل الفيديو — خدمة تحميل فيديوهات مجانية.</footer>
+<footer>لقطة — نزّل أي فيديو. خدمة تحميل فيديوهات مجانية.</footer>
 </div>
 <script>
 var f=document.getElementById('f'),u=document.getElementById('u'),b=document.getElementById('b'),
