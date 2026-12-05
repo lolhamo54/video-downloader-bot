@@ -471,6 +471,10 @@ def selftest():
         log.warning("selftest: failed")
 
 
+PROBE_HOSTS = ("tikwm.com", "r.jina.ai", "api.allorigins.win", "api.codetabs.com",
+               "corsproxy.io", "api.tiklydown.eu.org", "api.douyin.wtf", "api.tikmate.app",
+               "snaptik.app", "www.tiktok.com", "tiktok.com", "tikdown.org", "dlpanda.com")
+
 BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://video-downloader-bot-lb9d.onrender.com").rstrip("/")
 AR = "مش قادر أنزّل اللينك ده، جرب لينك تاني."
 
@@ -742,6 +746,20 @@ class Handler(BaseHTTPRequestHandler):
                 with open(path, "rb") as f:
                     shutil.copyfileobj(f, self.wfile)
                 log.info("[web] sent %s (%d bytes)", name, size)
+            elif p.path == "/probe":
+                target = (qs.get("u") or [""])[0]
+                host = urllib.parse.urlparse(target).hostname or ""
+                if not any(host == h or host.endswith("." + h) for h in PROBE_HOSTS):
+                    self._send(403, "text/plain; charset=utf-8", "host not allowed")
+                    return
+                log.info("[probe] %s", target[:160])
+                try:
+                    body = http_get(target, {"User-Agent": UA, "Accept": "*/*",
+                                             "Accept-Language": "en-US,en;q=0.9"}, timeout=40)
+                    self._send(200, "text/plain; charset=utf-8",
+                               "OK %d bytes\n%s" % (len(body), body.decode("utf-8", "ignore")[:400]))
+                except Exception as e:
+                    self._send(200, "text/plain; charset=utf-8", "ERR %r" % (e,))
             elif p.path.startswith("/selftest"):
                 threading.Thread(target=selftest, daemon=True).start()
                 self._send(200, "text/plain; charset=utf-8", "selftest started")
