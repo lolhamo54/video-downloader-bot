@@ -641,9 +641,10 @@ def _cache_get(url):
         return e
 
 
-def _cache_put(url, resp, json_path):
+def _cache_put(url, resp, json_path, direct=None):
     with INFO_LOCK:
-        INFO_CACHE[url] = {"ts": time.time(), "resp": resp, "json_path": json_path}
+        INFO_CACHE[url] = {"ts": time.time(), "resp": resp, "json_path": json_path,
+                           "direct": direct}
         if len(INFO_CACHE) > 200:
             oldest = sorted(INFO_CACHE.items(), key=lambda kv: kv[1]["ts"])[:50]
             for k, _ in oldest:
@@ -666,6 +667,29 @@ def ytdlp_json(url, save_to=None, extra=()):
             log.warning("[web-info] could not save info json: %s", e)
             save_to = None
     return d, save_to
+
+
+IG_API = "https://weirddl.sbs/api/info?url="
+
+
+def resolver_instagram_api(url):
+    """Fallback for when Instagram rate-limits anonymous access from our IP."""
+    try:
+        d = _jget(IG_API + urllib.parse.quote(url, safe=""),
+                  headers={"User-Agent": UA, "Accept": "application/json"}, timeout=40)
+    except Exception as e:
+        log.warning("[ig-api] %s", e)
+        return None
+    if not isinstance(d, dict) or not d.get("ok"):
+        log.warning("[ig-api] bad payload: %s", str(d)[:120])
+        return None
+    media = [m for m in (d.get("media") or []) if m.get("type") == "video" and m.get("url")]
+    if not media:
+        log.warning("[ig-api] no video media")
+        return None
+    m = media[0]
+    return {"title": (d.get("title") or "")[:120], "url": m["url"],
+            "height": m.get("height") or 0}
 
 
 def web_info(raw_url):
@@ -691,6 +715,8 @@ def web_info(raw_url):
             log.warning("[web-info] yt-dlp json failed (try %d/%d): %s", attempt + 1, attempts, e)
             info = None
             json_path = None
+            if "rate-limit" in str(e) or "login page" in str(e):
+                break
             if attempt + 1 < attempts:
                 time.sleep(2)
 
@@ -702,6 +728,15 @@ def web_info(raw_url):
                 heights.add(int(f["height"]))
         for h in sorted(heights, reverse=True)[:4]:
             qualities.append({"h": h, "label": "%dp" % h})
+
+    direct = None
+    if not qualities and is_instagram(url):
+        r = resolver_instagram_api(url)
+        if r:
+            direct = r["url"]
+            title = title or r["title"]
+            qualities.append({"h": 0, "label": "أفضل جودة"})
+            log.info("[web-info] instagram fallback ok")
 
     if not qualities and is_tiktok(url):
         try:
@@ -715,7 +750,7 @@ def web_info(raw_url):
     if not qualities:
         return {"ok": False, "error": AR}
     resp = {"ok": True, "title": title, "qualities": qualities, "audio": True}
-    _cache_put(url, resp, json_path)
+    _cache_put(url, resp, json_path, direct)
     return resp
 
 
@@ -762,6 +797,27 @@ def make_file(raw_url, fmt, height):
                 return f
             return f
         log.info("[web] yt-dlp gave nothing (cached=%s)", use_info)
+
+    direct = (hit or {}).get("direct")
+    if not direct and is_instagram(url):
+        r = resolver_instagram_api(url)
+        direct = r["url"] if r else None
+    if direct:
+        d = tempfile.mkdtemp(dir=WORK)
+        dest = os.path.join(d, "video.mp4")
+        try:
+            size = http_file(direct, {"User-Agent": UA, "Accept": "*/*"}, dest, timeout=180)
+        except Exception as e:
+            log.warning("[web] direct media failed: %s", e)
+            size = 0
+        if size > 20000:
+            log.info("[web] direct media ok (%d bytes)", size)
+            if fmt == "audio":
+                mp3 = to_mp3(dest)
+                if mp3:
+                    return mp3
+            return dest
+        log.warning("[web] direct media too small (%d)", size)
 
     p = pipeline(url)
     if not p:
