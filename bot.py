@@ -7,6 +7,7 @@ import json
 import time
 import html
 import shutil
+import hashlib
 import logging
 import tempfile
 import threading
@@ -579,24 +580,121 @@ def tiktok_candidates(url):
     return out
 
 
-def ytdlp_json(url):
-    cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-J", "-f", "bv*+ba/b"]
-    cmd.append(url)
+YTDLP_FLAGS = ["--no-playlist", "--no-warnings", "--socket-timeout", "20",
+               "--retries", "2", "--extractor-retries", "1"]
+
+APP_VERSION = "2027-01-01a"
+_YTDLP_VER = {"v": None}
+
+
+def ytdlp_version():
+    if _YTDLP_VER["v"] is None:
+        try:
+            rc, txt = sh(["yt-dlp", "--version"], timeout=30)
+            _YTDLP_VER["v"] = (txt or "").strip().splitlines()[-1][:24] or "?"
+        except Exception:
+            _YTDLP_VER["v"] = "?"
+    return _YTDLP_VER["v"]
+INFO_TTL = 1800
+INFO_CACHE = {}
+INFO_LOCK = threading.Lock()
+
+
+def norm_url(url):
+    """Drop tracking params that break extraction and make cache keys stable."""
+    u = (url or "").strip()
+    try:
+        p = urllib.parse.urlsplit(u)
+    except Exception:
+        return u
+    host = (p.netloc or "").lower()
+    if "instagram.com" in host:
+        path = p.path.rstrip("/") + "/"
+        return urllib.parse.urlunsplit((p.scheme or "https", p.netloc, path, "", ""))
+    if "facebook.com" in host or host.endswith("fb.watch"):
+        keep = [(k, v) for k, v in urllib.parse.parse_qsl(p.query) if k in ("v", "story_fbid", "id")]
+        return urllib.parse.urlunsplit((p.scheme or "https", p.netloc, p.path,
+                                        urllib.parse.urlencode(keep), ""))
+    return u
+
+
+def is_instagram(url):
+    return "instagram.com" in (url or "").lower()
+
+
+def is_tiktok(url):
+    return bool(re.search(r"tiktok\.com|douyin\.com", url or "", re.I))
+
+
+def _cache_get(url):
+    now = time.time()
+    with INFO_LOCK:
+        e = INFO_CACHE.get(url)
+        if not e:
+            return None
+        if now - e["ts"] > INFO_TTL:
+            INFO_CACHE.pop(url, None)
+            return None
+        jp = e.get("json_path")
+        if jp and not os.path.isfile(jp):
+            return None
+        return e
+
+
+def _cache_put(url, resp, json_path):
+    with INFO_LOCK:
+        INFO_CACHE[url] = {"ts": time.time(), "resp": resp, "json_path": json_path}
+        if len(INFO_CACHE) > 200:
+            oldest = sorted(INFO_CACHE.items(), key=lambda kv: kv[1]["ts"])[:50]
+            for k, _ in oldest:
+                INFO_CACHE.pop(k, None)
+
+
+def ytdlp_json(url, save_to=None, extra=()):
+    cmd = ["yt-dlp"] + YTDLP_FLAGS + ["-J", "-f", "bv*+ba/b"] + list(extra) + [url]
     rc, txt = sh(cmd, timeout=120)
     i = txt.find("{")
     if i < 0:
-        raise RuntimeError("no json from yt-dlp")
+        tail = " | ".join([l for l in txt.strip().splitlines() if l.strip()][-2:])
+        raise RuntimeError("no json from yt-dlp rc=%s: %s" % (rc, tail[:280]))
     d, _ = json.JSONDecoder().raw_decode(txt[i:])
-    return d
+    if save_to:
+        try:
+            with open(save_to, "w") as f:
+                json.dump(d, f)
+        except Exception as e:
+            log.warning("[web-info] could not save info json: %s", e)
+            save_to = None
+    return d, save_to
 
 
-def web_info(url):
-    if not re.match(r"^https?://", url or ""):
+def web_info(raw_url):
+    if not re.match(r"^https?://", raw_url or ""):
         return {"ok": False, "error": AR}
+    url = norm_url(raw_url)
+    hit = _cache_get(url)
+    if hit:
+        log.info("[web-info] cache hit")
+        return hit["resp"]
+
     title = ""
     qualities = []
-    try:
-        info = ytdlp_json(url)
+    json_path = None
+    attempts = 2 if is_instagram(url) else 1
+    info = None
+    for attempt in range(attempts):
+        dest = os.path.join(WORK, "info-%s.json" % hashlib.sha1(url.encode()).hexdigest()[:16])
+        try:
+            info, json_path = ytdlp_json(url, save_to=dest)
+            break
+        except Exception as e:
+            log.warning("[web-info] yt-dlp json failed (try %d/%d): %s", attempt + 1, attempts, e)
+            info = None
+            json_path = None
+            if attempt + 1 < attempts:
+                time.sleep(2)
+
+    if info:
         title = (info.get("title") or "")[:120]
         heights = set()
         for f in info.get("formats") or []:
@@ -604,9 +702,8 @@ def web_info(url):
                 heights.add(int(f["height"]))
         for h in sorted(heights, reverse=True)[:4]:
             qualities.append({"h": h, "label": "%dp" % h})
-    except Exception as e:
-        log.warning("[web-info] yt-dlp json failed: %s", e)
-    if not qualities:
+
+    if not qualities and is_tiktok(url):
         try:
             cands = tiktok_candidates(url)
         except Exception as e:
@@ -614,45 +711,62 @@ def web_info(url):
             cands = []
         if cands:
             qualities.append({"h": 0, "label": "أفضل جودة"})
+
     if not qualities:
         return {"ok": False, "error": AR}
-    return {"ok": True, "title": title, "qualities": qualities, "audio": True}
+    resp = {"ok": True, "title": title, "qualities": qualities, "audio": True}
+    _cache_put(url, resp, json_path)
+    return resp
 
 
-def make_file(url, fmt, height):
+def make_file(raw_url, fmt, height):
+    url = norm_url(raw_url)
+    hit = _cache_get(url)
+    info_path = (hit or {}).get("json_path")
+
     if fmt == "audio":
+        sel = "ba/b"
+    elif height:
+        sel = "bv*[height<=%d]+ba/b[height<=%d]/b" % (height, height)
+    else:
+        sel = "bv*+ba/b"
+
+    # First try reusing the extraction from /api/info (no second hit on the source
+    # site, which is what triggers their rate limiting). Fall back to a fresh run.
+    plan = []
+    if info_path:
+        plan.append(True)
+    plan.append(False)
+
+    for use_info in plan:
         d = tempfile.mkdtemp(dir=WORK)
         out = os.path.join(d, "%(title).60s.%(ext)s")
-        cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-f", "ba/b", "-o", out]
-        cmd.append(url)
+        cmd = ["yt-dlp"] + YTDLP_FLAGS
+        if use_info:
+            cmd += ["--load-info-json", info_path]
+        else:
+            cmd += [url]
+        cmd += ["-f", sel, "-o", out, "--merge-output-format", "mp4"]
         try:
             sh(cmd, timeout=300)
         except subprocess.TimeoutExpired:
-            log.warning("[web] audio yt-dlp timeout")
+            log.warning("[web] yt-dlp timeout (cached=%s)", use_info)
         f = pick(d)
         if f:
-            mp3 = to_mp3(f)
-            if mp3:
-                return mp3
+            log.info("[web] yt-dlp delivered %s (%d bytes, cached=%s)",
+                     os.path.basename(f), os.path.getsize(f), use_info)
+            if fmt == "audio":
+                mp3 = to_mp3(f)
+                if mp3:
+                    return mp3
+                return f
             return f
-        p = pipeline(url)
-        return to_mp3(p) if p else None
-    if height:
-        d = tempfile.mkdtemp(dir=WORK)
-        out = os.path.join(d, "%(title).60s.%(ext)s")
-        sel = "bv*[height<=%d]+ba/b[height<=%d]/b" % (height, height)
-        cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-o", out, "-f", sel,
-               "--merge-output-format", "mp4"]
-        cmd.append(url)
-        try:
-            sh(cmd, timeout=420)
-        except subprocess.TimeoutExpired:
-            log.warning("[web] video yt-dlp timeout")
-        f = pick(d)
-        if f:
-            log.info("[web] yt-dlp delivered %s", os.path.basename(f))
-            return f
-    return pipeline(url)
+        log.info("[web] yt-dlp gave nothing (cached=%s)", use_info)
+
+    p = pipeline(url)
+    if not p:
+        return None
+    return to_mp3(p) if fmt == "audio" else p
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -690,7 +804,9 @@ class Handler(BaseHTTPRequestHandler):
                            '<priority>1.0</priority></url></urlset>' % BASE_URL)
             elif p.path == "/healthz":
                 self._send(200, "text/plain; charset=utf-8",
-                           "ok pings=%d last=%s err=%s" % (PING_STATE["count"], PING_STATE["last"], PING_STATE["error"]))
+                           "ok pings=%d last=%s err=%s v=%s ytdlp=%s" % (
+                               PING_STATE["count"], PING_STATE["last"], PING_STATE["error"],
+                               APP_VERSION, ytdlp_version()))
             elif p.path == "/api/info":
                 url = (qs.get("url") or [""])[0]
                 log.info("[web] info %s", url)
